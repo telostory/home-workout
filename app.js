@@ -270,6 +270,19 @@ const CLIPS = {
              { freq:1140,  dur:0.35, vol:0.36, type:'sine', at:0.17 },
              { freq:1400,  dur:0.35, vol:0.36, type:'sine', at:0.34 }],
 };
+// The whole countdown as one clip, its beeps a second apart. Asking the phone for a
+// separate sound every second gave iOS five chances to start one late, and what came
+// out was whatever it had time for — bells piling up two at a time. Inside one file
+// the spacing is the file's, so nothing the main thread does can bend it.
+const countCache = {};
+function countUrl(n){
+  if (countCache[n]) return countCache[n];
+  const parts = [];
+  for (let i = 0; i < n; i++)
+    parts.push({ freq: i === n - 1 ? 1050 : 840, dur:0.2, vol:0.55, type:'triangle', at:i });
+  return (countCache[n] = wavUrl(parts));
+}
+
 // same envelope the Web Audio version used: a 12ms attack, then an exponential decay
 function wavUrl(parts){
   const rate = 22050;
@@ -338,17 +351,18 @@ const Audio_ = {
     if (this.media) return;
     try{
       const pool = {}, at = {};
-      for (const k of Object.keys(CLIPS)){
-        const url = wavUrl(CLIPS[k]);
+      for (const k of Object.keys(CLIPS).concat(['count'])){
+        const url = k === 'count' ? countUrl(1) : wavUrl(CLIPS[k]);
         // Two of each, used in turn. Restarting an element that is still sounding is
         // what made consecutive bells clip and bunch; with a spare there is always a
         // free one, and currentTime never has to be rewound mid-play.
-        pool[k] = [0, 1].map(() => {
+        pool[k] = (k === 'count' ? [0] : [0, 1]).map(() => {
           const a = new window.Audio();
           a.src = url;
           a.preload = 'auto';
           a.setAttribute('playsinline', '');
           a.hidden = true;
+          if (k === 'count') a.dataset.n = '1';
           document.body.appendChild(a);   // some iOS builds only play elements in the document
           return a;
         });
@@ -407,7 +421,10 @@ const Audio_ = {
     if (!cfg.beep || !this.ctx) return;
     this.applySession();
     this.resume();
-    const t = this.ctx.currentTime;
+    this.beepAt(this.ctx.currentTime, freq, dur, vol, type);
+  },
+  beepAt(t, freq, dur, vol, type){
+    if (!this.ctx) return null;
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(0, t);
@@ -415,9 +432,46 @@ const Audio_ = {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(this.ctx.destination);
     o.start(t); o.stop(t + dur + 0.02);
+    return o;
   },
   // countdown bell: triangle wave carries much better on a phone speaker than a sine
   tick(n){ this.play(n <= 1 ? 'tickLast' : 'tick', () => this.beep(n <= 1 ? 1050 : 840, 0.2, 0.55, 'triangle')); },
+  counting: null,
+  // Start the whole countdown at once — one media clip, or, where media will not play,
+  // oscillators handed to Web Audio with their exact start times. Either way the phone
+  // is asked once and keeps time itself.
+  startCount(n){
+    if (!cfg.beep || n < 1) return;
+    this.stopCount();
+    this.applySession();
+    const pool = this.media && this.media.count;
+    if (pool && this.mediaReady && !this.mediaBroken){
+      const a = pool[0];
+      try{
+        const want = String(n);
+        if (a.dataset.n !== want){ a.src = countUrl(n); a.dataset.n = want; }
+        a.currentTime = 0;
+        const pr = a.play();
+        if (pr && pr.catch) pr.catch(() => { this.mediaBroken = true; });
+        this.counting = { media: a };
+        return;
+      }catch(e){ this.mediaBroken = true; }
+    }
+    if (!this.ctx) return;
+    this.resume();
+    const t0 = this.ctx.currentTime + 0.03;
+    const made = [];
+    for (let i = 0; i < n; i++)
+      made.push(this.beepAt(t0 + i, i === n - 1 ? 1050 : 840, 0.2, 0.55, 'triangle'));
+    this.counting = { osc: made.filter(Boolean) };
+  },
+  stopCount(){
+    const c = this.counting;
+    this.counting = null;
+    if (!c) return;
+    try{ if (c.media){ c.media.pause(); c.media.currentTime = 0; } }catch(e){}
+    if (c.osc) c.osc.forEach(o => { try{ o.stop(); o.disconnect(); }catch(e){} });
+  },
   go(){ this.play('go', () => { this.beep(1180, 0.34, 0.45); setTimeout(() => this.beep(1570, 0.4, 0.4), 130); }); },
   done(){ this.play('done', () => [0,170,340].forEach((d,i) => setTimeout(() => this.beep(880 + i*260, 0.35, 0.36), d))); },
 };
@@ -426,6 +480,9 @@ let sayToken = 0;
 const Voice = {
   ready: false,
   spokeAt: 0,
+  pendingAt: 0,
+  nudged: false,
+  healthy: true,
   guard: 0,
   init(){
     if (!('speechSynthesis' in window)) return;
@@ -460,11 +517,14 @@ const Voice = {
       // only the newest utterance may lift the hold: a cancel fires the previous
       // utterance's end event, which otherwise released the hold just set for this step
       const token = ++sayToken;
+      const settled = () => { this.pendingAt = 0; this.nudged = false; this.healthy = true; };
+      u.onstart = settled;
       u.onend = u.onerror = () => {
+        settled();
         Audio_.applySession();
         if (release && token === sayToken) S.holdBellUntil = 0;
       };
-      this.spokeAt = Date.now();
+      this.spokeAt = this.pendingAt = Date.now();
       speechSynthesis.speak(u);
       Audio_.applySession();
     }catch(e){}
@@ -477,9 +537,17 @@ const Voice = {
     this.guard = setInterval(() => {
       try{
         if (speechSynthesis.paused) speechSynthesis.resume();
-        if (speechSynthesis.speaking && Date.now() - this.spokeAt > 8000) speechSynthesis.cancel();
+        // One nudge per stall, never a loop. The previous build cancelled every three
+        // seconds for as long as the engine looked stuck — and a repeated cancel is
+        // itself what keeps iOS speech stuck, so it could not recover. An utterance
+        // that never reports back also means the countdown should go back to bells.
+        if (this.pendingAt && Date.now() - this.pendingAt > 3000){
+          this.pendingAt = 0;
+          this.healthy = false;
+          if (!this.nudged){ this.nudged = true; speechSynthesis.cancel(); }
+        }
       }catch(e){}
-    }, 3000);
+    }, 2000);
   },
   stopGuard(){ if (this.guard){ clearInterval(this.guard); this.guard = 0; } },
   stop(){ try{ speechSynthesis.cancel(); }catch(e){} },
@@ -536,7 +604,7 @@ const S = {
   steps: [], i: 0, endAt: 0, stepDur: 0, remain: 0,
   running: false, paused: false, pauseAt: 0,
   lastBeepSec: -1, raf: 0, elapsedBefore: 0, startedAt: 0,
-  holdBellUntil: 0, sayTimer: 0,
+  holdBellUntil: 0, sayTimer: 0, countOn: false, countSaid: false,
 };
 // The countdown waits at the start of a step until its announcement has been said.
 // Reading a number calls speechSynthesis.cancel(), so without this a 5s leg switch with
@@ -766,6 +834,8 @@ function startStep(i){
   S.endAt = performance.now() + step.dur * 1000;
   S.lastBeepSec = -1;
   S.holdBellUntil = 0;
+  S.countOn = false; S.countSaid = false;
+  Audio_.stopCount();
   clearTimeout(S.sayTimer);
   paintStep();
   announce(step);
@@ -798,20 +868,22 @@ function loop(){
     return;
   }
 
-  // countdown bells
+  // The countdown is started once and then keeps its own time, rather than a fresh
+  // request to the phone every second. Bells and spoken numbers are never both on:
+  // two sounds a second apart is the load iOS could not keep up with.
   const secLeft = Math.ceil(remain - 0.001);
-  if (cfg.bell > 0 && secLeft <= cfg.bell && secLeft >= 1 && secLeft !== S.lastBeepSec
+  if (cfg.bell > 0 && secLeft <= cfg.bell && secLeft >= 1 && !S.countOn
       && now >= S.holdBellUntil){
+    S.countOn = true;
+    S.countSaid = cfg.sayCount && cfg.voice && Voice.healthy;
+    if (!S.countSaid) Audio_.startCount(secLeft);
+  }
+  // the buzz, the beat and a spoken number stay per second; none of them asks the
+  // audio pipeline for a new sound while the bells are running
+  if (S.countOn && secLeft >= 1 && secLeft !== S.lastBeepSec){
     S.lastBeepSec = secLeft;
-    Audio_.tick(secLeft);
     buzz(secLeft <= 1 ? 90 : 35);
-    // after the bell, not on top of it: starting speech while the bell sounds made
-    // both stutter, and on iOS it also stalled the frame the next bell was due on
-    if (cfg.sayCount){
-      const n = String(secLeft);
-      clearTimeout(S.sayTimer);
-      S.sayTimer = setTimeout(() => Voice.say(n, { rate: 1.35, queue: true }), 260);
-    }
+    if (S.countSaid) Voice.say(String(secLeft), { rate: 1.35, queue: true });
     el.ringText.classList.remove('beat');
     void el.ringText.offsetWidth;
     el.ringText.classList.add('beat');
@@ -847,6 +919,8 @@ function jump(delta){
 function pause(){
   if (!S.running || S.paused) return;
   S.paused = true;
+  Audio_.stopCount();        // the bells run on their own clock; they must be told
+  S.countOn = false; S.lastBeepSec = -1;
   S.pauseAt = performance.now();
   cancelAnimationFrame(S.raf);
   Voice.stop();
@@ -864,6 +938,7 @@ function resume(){
 }
 function stopWorkout(){
   Audio_.stopKeepAlive();
+  Audio_.stopCount();
   Voice.stopGuard();
   clearTimeout(S.sayTimer);
   S.running = false; S.paused = false;
