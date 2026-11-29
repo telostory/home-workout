@@ -20,7 +20,7 @@ const DEFAULTS = {
   foamRoll: 120, tBalance: 40, bandMarch: 40, clamshell: 20, hipBridge: 40, wallSit: 40,
   legRaise: 20, hamstring: 40, switchTime: 5,
   restEx: 10, restSet: 30, sets: 3, prep: 10,
-  bell: 5, beep: true, voice: true, vibe: true, silentBell: true, sayCount: true,
+  bell: 5, beep: true, voice: true, vibe: true, mixMusic: false, sayCount: true,
   theme: 'system',
   // the layout: foam rolling to warm up, five exercises per set, a stretch to finish
   order: ['foamRoll', '@loop', 'tBalance', 'bandMarch', 'clamshell', 'hipBridge', 'wallSit',
@@ -53,6 +53,9 @@ function load(){
       else if (typeof DEFAULTS[k] === 'string') out[k] = String(raw[k]);
       else if (Number.isFinite(+raw[k])) out[k] = clamp(k, Math.round(+raw[k]));
     }
+    // silentBell:false used to mean "do not take over the audio session", i.e. let music
+    // keep playing. That is what mixMusic:true says now, so an old choice survives.
+    if (!('mixMusic' in raw) && raw.silentBell === false) out.mixMusic = true;
     if (!THEMES.includes(out.theme)) out.theme = DEFAULTS.theme;
     // A layout saved against an older default is dropped so a new arrangement actually
     // arrives; durations, sounds and the theme are personal and are always kept.
@@ -319,18 +322,22 @@ const Audio_ = {
   // iOS silences Web Audio when the ring/silent switch is on. Declaring a playback
   // session lifts that (iOS 16.4+) — but speech playback and backgrounding knock the
   // session back to the default, so this has to be re-asserted, not set once.
+  // 'playback' also claims the phone's audio, which stops music that is already playing.
+  // 'ambient' is the one that mixes with it, at the price of the silent switch muting
+  // the bells again; the web API has no way to ask for both.
   applySession(){
     try{
       if (!navigator.audioSession) return;
-      const want = cfg.silentBell ? 'playback' : 'auto';
+      const want = cfg.mixMusic ? 'ambient' : 'playback';
       if (navigator.audioSession.type !== want) navigator.audioSession.type = want;
-      this.sessionActive = navigator.audioSession.type === 'playback';
+      this.sessionActive = navigator.audioSession.type === want;
     }catch(e){ this.sessionActive = false; }
   },
   init(){
     this.applySession();
-    this.buildMedia();
-    this.unlockMedia();
+    // Unlocking media elements means playing them, and playing one is enough for iOS to
+    // pause the music. In mix mode the bells go through Web Audio only.
+    if (!cfg.mixMusic){ this.buildMedia(); this.unlockMedia(); }
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -387,7 +394,7 @@ const Audio_ = {
     if (!cfg.beep) return;
     this.applySession();
     const pool = this.media && this.media[key];
-    if (pool && this.mediaReady && !this.mediaBroken){
+    if (pool && this.mediaReady && !this.mediaBroken && !cfg.mixMusic){
       const a = pool[this.mediaAt[key] = (this.mediaAt[key] + 1) % pool.length];
       try{
         if (a.currentTime) a.currentTime = 0;
@@ -445,7 +452,7 @@ const Audio_ = {
     this.stopCount();
     this.applySession();
     const pool = this.media && this.media.count;
-    if (pool && this.mediaReady && !this.mediaBroken){
+    if (pool && this.mediaReady && !this.mediaBroken && !cfg.mixMusic){
       const a = pool[0];
       try{
         const want = String(n);
@@ -969,7 +976,7 @@ const FIELDS = EXERCISES.map(e => e.id).concat(['switchTime','restEx','restSet',
 const FIELD_EL = Object.assign(
   Object.fromEntries(EXERCISES.map(e => [e.id, 's_' + e.id])),
   { switchTime:'s_switch', restEx:'s_restEx', restSet:'s_restSet', sets:'s_sets', prep:'s_prep', bell:'s_bell' });
-const TOGGLES = { beep:'s_beep', voice:'s_voice', vibe:'s_vibe', sayCount:'s_sayCount', silentBell:'s_silentBell' };
+const TOGGLES = { beep:'s_beep', voice:'s_voice', vibe:'s_vibe', sayCount:'s_sayCount', mixMusic:'s_mixMusic' };
 
 function fillSettings(){
   FIELDS.forEach(k => { $(FIELD_EL[k]).value = cfg[k]; });
@@ -995,10 +1002,11 @@ function closeSheet(){
 // see which path the bell took when it does not come out of the phone.
 function showTestNote(){
   if (!el.testNote) return;
-  const bits = [Audio_.mediaReady ? '벨 미디어 재생 — 무음 모드에서도 들립니다'
-                                  : '벨 웹오디오 재생 — 무음 모드에서 막힐 수 있습니다'];
-  if (!Audio_.supported) bits.push('무음 우회 미지원 기기');
-  else bits.push('무음 우회 ' + (Audio_.sessionActive ? '적용됨' : (cfg.silentBell ? '대기' : '꺼짐')));
+  const bits = [cfg.mixMusic ? '음악과 함께 재생 — 무음 모드에서는 벨이 안 들립니다'
+                : (Audio_.mediaReady ? '벨 미디어 재생 — 무음 모드에서도 들리고, 음악은 멈춥니다'
+                                     : '벨 웹오디오 재생 — 무음 모드에서 막힐 수 있습니다')];
+  if (!Audio_.supported) bits.push('소리 세션 설정 미지원 기기');
+  else bits.push('소리 세션 ' + (Audio_.sessionActive ? (cfg.mixMusic ? 'ambient' : 'playback') : '대기'));
   const v = Voice.pickVoice();
   bits.push(v ? '음성 ' + v.name : '한국어 음성 없음');
   el.testNote.textContent = bits.join(' · ');
@@ -1214,7 +1222,7 @@ Object.keys(TOGGLES).forEach(k => {
     if (k === 'voice' && cfg.voice){ Audio_.init(); Voice.init(); Voice.say('음성 안내 켜짐'); }
     if (k === 'beep' && cfg.beep){ Audio_.init(); setTimeout(() => Audio_.tick(), 60); }
     if (k === 'vibe' && cfg.vibe) buzz(40);
-    if (k === 'silentBell'){ Audio_.init(); Audio_.applySession(); Audio_.tick(2); }
+    if (k === 'mixMusic'){ Audio_.init(); Audio_.applySession(); Audio_.tick(2); }
     if (k === 'sayCount' && cfg.sayCount){ Voice.init(); Voice.say('3', { rate:1.35 }); }
   });
 });
