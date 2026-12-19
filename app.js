@@ -15,27 +15,38 @@ const BUILD = (() => {
     return (sc && new URL(sc.src, location.href).searchParams.get('v')) || 'dev';
   }catch(e){ return 'dev'; }
 })();
-const PLAN_REV = 2;     // bump when the default layout below changes
+const PLAN_REV = 3;     // bump when the default layout below changes
 const DEFAULTS = {
-  foamRoll: 120, tBalance: 40, bandMarch: 40, clamshell: 20, hipBridge: 40, wallSit: 40,
-  legRaise: 20, hamstring: 40, switchTime: 5,
+  foamRoll: 120, tBalance: 40, bandMarch: 40, clamshell: 20, splitSquat: 40, hipBridge: 40,
+  copenhagen: 20, wallSit: 40, legRaise: 20, hamstring: 40, switchTime: 5,
   restEx: 10, restSet: 30, sets: 3, prep: 10,
   bell: 5, beep: true, voice: true, vibe: true, mixMusic: false, sayCount: true,
   theme: 'system',
   // the layout: foam rolling to warm up, five exercises per set, a stretch to finish
-  order: ['foamRoll', '@loop', 'tBalance', 'bandMarch', 'clamshell', 'hipBridge', 'wallSit',
-          'legRaise', '@cool', 'hamstring'],
+  order: ['foamRoll', '@loop', 'tBalance', 'bandMarch', 'clamshell', 'splitSquat', 'hipBridge',
+          'copenhagen', 'wallSit', 'legRaise', '@cool', 'hamstring'],
   off: ['legRaise'],    // kept in the list, switched off; its time and place survive
   plan: PLAN_REV,
 };
 const THEMES = ['system', 'light', 'dark'];
 const LIMITS = {
   foamRoll:[10,600], tBalance:[5,300], bandMarch:[5,300], clamshell:[5,300],
-  hipBridge:[5,300], wallSit:[5,300], legRaise:[5,300], hamstring:[5,300],
+  splitSquat:[5,300], hipBridge:[5,300], copenhagen:[5,300],
+  wallSit:[5,300], legRaise:[5,300], hamstring:[5,300],
   switchTime:[0,60],
   restEx:[0,300], restSet:[0,600], sets:[1,10], prep:[0,60], bell:[0,10],
 };
 
+// `before` goes right above `anchor` and `after` right below it. If the anchor is gone
+// from the list, both land at the end of the repeat block.
+function insertAround(order, anchor, before, after){
+  const o = order.filter(id => id !== before && id !== after);
+  const i = o.indexOf(anchor);
+  if (i >= 0){ o.splice(i, 0, before); o.splice(i + 2, 0, after); return o; }
+  let end = o.indexOf('@cool'); if (end < 0) end = o.length;
+  o.splice(end, 0, before, after);
+  return o;
+}
 let migrated = false;
 let cfg = load();
 if (migrated) save();   // write the new layout back, so it is not re-applied every launch
@@ -59,9 +70,16 @@ function load(){
     if (!THEMES.includes(out.theme)) out.theme = DEFAULTS.theme;
     // A layout saved against an older default is dropped so a new arrangement actually
     // arrives; durations, sounds and the theme are personal and are always kept.
-    if ((+raw.plan || 1) !== PLAN_REV){
-      out.order = DEFAULTS.order.slice();
-      out.off = DEFAULTS.off.slice();
+    const from = +raw.plan || 1;
+    if (from !== PLAN_REV){
+      if (from === 2 && Array.isArray(raw.order)){
+        // Rev 3 only adds two exercises. Slot them in beside the hip bridge and leave
+        // everything the user arranged or switched off exactly where it was.
+        out.order = insertAround(out.order, 'hipBridge', 'splitSquat', 'copenhagen');
+      } else {
+        out.order = DEFAULTS.order.slice();
+        out.off = DEFAULTS.off.slice();
+      }
       migrated = true;
     }
     out.plan = PLAN_REV;
@@ -120,14 +138,16 @@ function human(sec){
 
 /* ---------- exercise photos ---------- */
 const FIG = {
-  foamRoll:  { src:'img/foam-roll.webp',      w:960, h:359, sm:'img/foam-roll-sm.webp',      smW:437, smH:425 },
-  tBalance:  { src:'img/t-balance.webp',      w:960, h:480, sm:'img/t-balance-sm.webp',      smW:437, smH:425 },
-  bandMarch: { src:'img/band-march.webp',     w:354, h:960, sm:'img/band-march-sm.webp',     smW:437, smH:425 },
-  clamshell: { src:'img/clamshell.webp',      w:960, h:329, sm:'img/clamshell-sm.webp',      smW:437, smH:425 },
-  hipBridge: { src:'img/hip-bridge.webp',     w:960, h:365, sm:'img/hip-bridge-sm.webp',     smW:437, smH:425 },
-  wallSit:   { src:'img/wall-sit.webp',       w:534, h:960, sm:'img/wall-sit-sm.webp',       smW:437, smH:425 },
-  legRaise:  { src:'img/side-leg-raise.webp', w:960, h:361, sm:'img/side-leg-raise-sm.webp', smW:437, smH:425 },
-  hamstring: { src:'img/hamstring.webp',      w:960, h:572, sm:'img/hamstring-sm.webp',      smW:437, smH:425 },
+  foamRoll:   { src:'img/foam-roll.webp',      w:960, h:359, sm:'img/foam-roll-sm.webp',      smW:426, smH:414 },
+  tBalance:   { src:'img/t-balance.webp',      w:960, h:480, sm:'img/t-balance-sm.webp',      smW:426, smH:414 },
+  bandMarch:  { src:'img/band-march.webp',     w:354, h:960, sm:'img/band-march-sm.webp',     smW:426, smH:414 },
+  clamshell:  { src:'img/clamshell.webp',      w:960, h:329, sm:'img/clamshell-sm.webp',      smW:426, smH:414 },
+  splitSquat: { src:'img/split-squat.webp',    w:754, h:960, sm:'img/split-squat-sm.webp',    smW:426, smH:414 },
+  hipBridge:  { src:'img/hip-bridge.webp',     w:960, h:365, sm:'img/hip-bridge-sm.webp',     smW:426, smH:414 },
+  copenhagen: { src:'img/copenhagen.webp',     w:960, h:448, sm:'img/copenhagen-sm.webp',     smW:426, smH:414 },
+  wallSit:    { src:'img/wall-sit.webp',       w:534, h:960, sm:'img/wall-sit-sm.webp',       smW:426, smH:414 },
+  legRaise:   { src:'img/side-leg-raise.webp', w:960, h:361, sm:'img/side-leg-raise-sm.webp', smW:426, smH:414 },
+  hamstring:  { src:'img/hamstring.webp',      w:960, h:572, sm:'img/hamstring-sm.webp',      smW:426, smH:414 },
 };
 // the leg-raise photo shows the left leg lifted; mirror it for the right side
 function shot(key, alt, opt){
@@ -152,7 +172,9 @@ const EXERCISES = [
   { id:'tBalance',  ko:'T 밸런스',            en:'T Balance',     say:'티 밸런스',          desc:'균형·둔근 후면',   fig:'tBalance',  perSide:true, shotSide:'왼쪽' },
   { id:'bandMarch', ko:'래터럴 밴드 마치',     en:'Lateral Band March', say:'래터럴 밴드 마치', desc:'중둔근 활성',   fig:'bandMarch', perSide:true, shotSide:'왼쪽' },
   { id:'clamshell', ko:'클램쉘',              en:'Clamshell',     say:'클램쉘',            desc:'중둔근·고관절',    fig:'clamshell', perSide:true, shotSide:'왼쪽' },
+  { id:'splitSquat', ko:'스플릿 스쿼트',      en:'Split Squat',   say:'스플릿 스쿼트',      desc:'대퇴사두·둔근',    fig:'splitSquat', perSide:true, shotSide:'오른쪽' },
   { id:'hipBridge', ko:'힙 브릿지',           en:'Hip Bridge',    say:'힙 브릿지',          desc:'둔근·햄스트링',    fig:'hipBridge' },
+  { id:'copenhagen', ko:'코펜하겐 플랭크',     en:'Copenhagen Plank', say:'코펜하겐 플랭크', desc:'내전근·코어',      fig:'copenhagen', perSide:true, shotSide:'왼쪽' },
   { id:'wallSit',   ko:'월 싯',               en:'Wall Sit',      say:'월싯',              desc:'허벅지 앞·코어',   fig:'wallSit'   },
   { id:'legRaise',  ko:'사이드 레그 레이즈',   en:'Side Leg Raise', say:'사이드 레그 레이즈', desc:'중둔근 안정',     fig:'legRaise',  perSide:true, shotSide:'왼쪽' },
   { id:'hamstring', ko:'월 햄스트링 스트레치', en:'Wall Hamstring Stretch', say:'월 햄스트링 스트레치', desc:'햄스트링·종아리', fig:'hamstring', perSide:true, shotSide:'왼쪽' },
