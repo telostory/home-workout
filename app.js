@@ -168,17 +168,19 @@ function preloadShots(){
 
 /* ---------- exercises ---------- */
 const EXERCISES = [
-  { id:'foamRoll',  ko:'폼롤러',              en:'Foam Rolling',  say:'폼롤러',            desc:'근막 이완·준비',   fig:'foamRoll' },
-  { id:'tBalance',  ko:'T 밸런스',            en:'T Balance',     say:'티 밸런스',          desc:'균형·둔근 후면',   fig:'tBalance',  perSide:true, shotSide:'왼쪽' },
-  { id:'bandMarch', ko:'래터럴 밴드 마치',     en:'Lateral Band March', say:'래터럴 밴드 마치', desc:'중둔근 활성',   fig:'bandMarch', perSide:true, shotSide:'왼쪽' },
-  { id:'clamshell', ko:'클램쉘',              en:'Clamshell',     say:'클램쉘',            desc:'중둔근·고관절',    fig:'clamshell', perSide:true, shotSide:'왼쪽' },
-  { id:'splitSquat', ko:'스플릿 스쿼트',      en:'Split Squat',   say:'스플릿 스쿼트',      desc:'대퇴사두·둔근',    fig:'splitSquat', perSide:true, shotSide:'오른쪽' },
-  { id:'hipBridge', ko:'힙 브릿지',           en:'Hip Bridge',    say:'힙 브릿지',          desc:'둔근·햄스트링',    fig:'hipBridge' },
-  { id:'copenhagen', ko:'코펜하겐 플랭크',     en:'Copenhagen Plank', say:'코펜하겐 플랭크', desc:'내전근·코어',      fig:'copenhagen', perSide:true, shotSide:'왼쪽' },
-  { id:'wallSit',   ko:'월 싯',               en:'Wall Sit',      say:'월싯',              desc:'허벅지 앞·코어',   fig:'wallSit'   },
-  { id:'legRaise',  ko:'사이드 레그 레이즈',   en:'Side Leg Raise', say:'사이드 레그 레이즈', desc:'중둔근 안정',     fig:'legRaise',  perSide:true, shotSide:'왼쪽' },
-  { id:'hamstring', ko:'월 햄스트링 스트레치', en:'Wall Hamstring Stretch', say:'월 햄스트링 스트레치', desc:'햄스트링·종아리', fig:'hamstring', perSide:true, shotSide:'왼쪽' },
+  { id:'foamRoll',  ko:'폼롤러',              en:'Foam Rolling',  say:'폼롤러',            tags:['이완', '하체전반'],   fig:'foamRoll' },
+  { id:'tBalance',  ko:'T 밸런스',            en:'T Balance',     say:'티 밸런스',          tags:['대둔근', '햄스트링', '코어', '균형'],   fig:'tBalance',  perSide:true, shotSide:'왼쪽' },
+  { id:'bandMarch', ko:'래터럴 밴드 마치',     en:'Lateral Band March', say:'래터럴 밴드 마치', tags:['중둔근', '고관절굴곡근', '코어'],   fig:'bandMarch', perSide:true, shotSide:'왼쪽' },
+  { id:'clamshell', ko:'클램쉘',              en:'Clamshell',     say:'클램쉘',            tags:['중둔근', '고관절외회전근'],    fig:'clamshell', perSide:true, shotSide:'왼쪽' },
+  { id:'splitSquat', ko:'스플릿 스쿼트',      en:'Split Squat',   say:'스플릿 스쿼트',      tags:['대퇴사두', '대둔근', '중둔근', '균형'],    fig:'splitSquat', perSide:true, shotSide:'오른쪽' },
+  { id:'hipBridge', ko:'힙 브릿지',           en:'Hip Bridge',    say:'힙 브릿지',          tags:['대둔근', '햄스트링', '코어'],    fig:'hipBridge' },
+  { id:'copenhagen', ko:'코펜하겐 플랭크',     en:'Copenhagen Plank', say:'코펜하겐 플랭크', tags:['내전근', '복사근', '코어', '골반안정'],      fig:'copenhagen', perSide:true, shotSide:'왼쪽' },
+  { id:'wallSit',   ko:'월 싯',               en:'Wall Sit',      say:'월싯',              tags:['대퇴사두', '코어'],   fig:'wallSit'   },
+  { id:'legRaise',  ko:'사이드 레그 레이즈',   en:'Side Leg Raise', say:'사이드 레그 레이즈', tags:['중둔근'],     fig:'legRaise',  perSide:true, shotSide:'왼쪽' },
+  { id:'hamstring', ko:'월 햄스트링 스트레치', en:'Wall Hamstring Stretch', say:'월 햄스트링 스트레치', tags:['햄스트링', '종아리', '유연성'], fig:'hamstring', perSide:true, shotSide:'왼쪽' },
 ];
+// the same chips on the home cards and in the settings list
+const tagChips = e => (e.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('');
 const byId = id => EXERCISES.find(e => e.id === id);
 
 /* ---------- layout: warm-up · repeat · cool-down ---------- */
@@ -677,7 +679,7 @@ function renderHome(){
     const per = cfg[e.id];
     return `<li>
       <div class="pic">${shot(e.fig, e.ko, { small:true })}</div>
-      <div class="tx"><b>${e.ko}</b><small>${e.desc}</small></div>
+      <div class="tx"><b>${e.ko}</b><div class="tags">${tagChips(e)}</div></div>
       <div class="tm">${e.perSide ? `${per}초 × 좌우` : `${per}초`}</div>
     </li>`;
   };
@@ -1126,6 +1128,7 @@ function renderExerciseRows(){
         <input id="s_${e.id}" type="number" inputmode="numeric" min="${LIMITS[e.id][0]}" max="${LIMITS[e.id][1]}" step="5">
         <button type="button" data-d="5">+</button><i>초</i>
       </div>
+      <div class="ex-tags">${tagChips(e)}</div>
     </div>`);
   });
   el.exRows.innerHTML = out.join('');

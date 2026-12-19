@@ -187,7 +187,8 @@ svg{display:block}
   --card-h:clamp(86px,calc(var(--vh,1vh) * 13.5),130px);
 }
 .plan-list li{
-  flex:0 0 auto;height:var(--card-h);overflow:hidden;
+  /* a floor, not a fixed height: a long name plus a row of tags may need a little more */
+  flex:0 0 auto;min-height:var(--card-h);overflow:hidden;
   display:flex;align-items:center;gap:14px;
   background:var(--card);border-radius:var(--r);padding:10px 16px;
   box-shadow:var(--shadow-sm);
@@ -195,7 +196,7 @@ svg{display:block}
 .plan-list .pic{flex:0 0 auto;height:calc(var(--card-h) - 18px);width:calc((var(--card-h) - 18px) * 1.04);max-width:34%}
 .plan-list .tx{flex:1 1 auto;min-width:0}
 .plan-list .tx b{display:block;font-size:15px;font-weight:750;letter-spacing:-.01em;word-break:keep-all}
-.plan-list .tx small{display:block;font-size:12px;color:var(--ink-2);margin-top:2px}
+.plan-list .tx .tags{margin-top:5px}
 .plan-list .tm{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}
 .plan-meta{display:flex;gap:10px}
 .plan-meta div{
@@ -435,7 +436,9 @@ svg{display:block}
 .sort-list{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
 .sort-list .row{margin-bottom:0}
 .sort-row{position:relative;touch-action:pan-y;transition:transform .18s cubic-bezier(.3,.9,.3,1)}
-.sort-row>label{flex:1 1 auto;min-width:0}
+/* basis 0, not auto: with wrapping on, an auto basis is the name written on one line, and a
+   long name then pushed the +/- buttons down onto a line of their own */
+.sort-row>label{flex:1 1 0;min-width:0;word-break:keep-all}
 .drag-handle{
   flex:0 0 auto;width:34px;height:40px;margin:-4px 2px -4px -6px;
   display:grid;place-items:center;color:var(--ink-2);
@@ -453,6 +456,19 @@ svg{display:block}
 .sheet-body h3 small{font-size:10px;font-weight:700;letter-spacing:0;text-transform:none;opacity:.75;margin-left:6px}
 
 .row>.val{font-size:14px;font-weight:700;color:var(--ink-2);white-space:nowrap}
+
+/* ---------- exercise tags ---------- */
+/* small enough that four of them still fit the narrow text column of a home card */
+.tags,.ex-tags{display:flex;flex-wrap:wrap;gap:3px 4px}
+.tag{
+  display:inline-block;padding:2px 7px;border-radius:999px;
+  background:var(--soft);color:var(--ink-2);
+  font-size:10.5px;font-weight:700;line-height:1.35;letter-spacing:-.01em;white-space:nowrap;
+}
+/* settings: a line of their own under the controls, lined up with the exercise name */
+.sort-row{flex-wrap:wrap;row-gap:7px}
+.ex-tags{flex:0 0 100%;padding-left:78px}
+.sort-row.is-off .ex-tags{opacity:.45}
 
 /* ---------- zone captions, on/off ---------- */
 /* the two dividers are rows in the same sortable list, so dragging an exercise past
